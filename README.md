@@ -6,6 +6,8 @@ Swim through five seas and trap the Mother of Pearls. Your wake is a ribbon
 of silk. A dotted line joins your head to the oldest part of the ribbon.
 Every creature inside turns gold.
 
+![Silkwake title screen with three glowing jellyfish beside the dive menu](assets/title-screen.png)
+
 ## Play
 
 Run `cargo run --release --locked` in this directory with Rust 1.89 or newer.
