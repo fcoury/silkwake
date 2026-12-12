@@ -1,5 +1,7 @@
 # Silkwake
 
+By **Felipe Coury** · [@fcoury on X](https://x.com/fcoury)
+
 Swim through five seas and trap the Mother of Pearls. Your wake is a ribbon
 of silk. A dotted line joins your head to the oldest part of the ribbon.
 Every creature inside turns gold.

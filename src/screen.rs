@@ -23,7 +23,7 @@ impl C {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-struct Cell(char, C, C);
+struct Cell(char, C, C, Option<&'static str>);
 pub struct Screen {
     pub w: i32,
     pub h: i32,
@@ -130,6 +130,20 @@ impl Screen {
         self.letters.fill(None);
     }
     pub fn label(&mut self, x: i32, y: i32, line: &str, fg: C, bg: Option<C>) {
+        self.text(x, y, line, fg, bg, None);
+    }
+    pub fn link(&mut self, x: i32, y: i32, url: &'static str, fg: C, bg: C) {
+        self.text(x, y, url, fg, Some(bg), Some(url));
+    }
+    fn text(
+        &mut self,
+        x: i32,
+        y: i32,
+        line: &str,
+        fg: C,
+        bg: Option<C>,
+        link: Option<&'static str>,
+    ) {
         if y < 0 || y >= self.h {
             return;
         }
@@ -138,7 +152,7 @@ impl Screen {
                 continue;
             }
             let color = bg.unwrap_or_else(|| self.px[(2 * y * self.w + x) as usize].mix(INK, 0.3));
-            self.letters[(y * self.w + x) as usize] = Some(Cell(ch, fg, color));
+            self.letters[(y * self.w + x) as usize] = Some(Cell(ch, fg, color, link));
         }
     }
     pub fn center(&mut self, y: i32, line: &str, c: C, bg: C) {
@@ -155,14 +169,19 @@ impl Screen {
         let mut buf = Vec::new();
         let mut fg = None;
         let mut bg = None;
+        let mut link = None;
         write!(buf, "\x1b[?2026h")?;
         for y in 0..self.h {
             let mut jump = true;
             for x in 0..self.w {
                 let i = (x + y * self.w) as usize;
                 let j = (x + 2 * y * self.w) as usize;
-                let cell =
-                    self.letters[i].unwrap_or(Cell('▀', self.px[j], self.px[j + self.w as usize]));
+                let cell = self.letters[i].unwrap_or(Cell(
+                    '▀',
+                    self.px[j],
+                    self.px[j + self.w as usize],
+                    None,
+                ));
                 if Some(cell) == self.prev[i] {
                     jump = true;
                     continue;
@@ -177,7 +196,11 @@ impl Screen {
                     )?;
                     jump = false;
                 }
-                let Cell(ch, a, b) = cell;
+                let Cell(ch, a, b, target) = cell;
+                if link != target {
+                    write!(buf, "\x1b]8;;{}\x1b\\", target.unwrap_or(""))?;
+                    link = target;
+                }
                 if fg != Some(a) {
                     write!(buf, "\x1b[38;2;{};{};{}m", a.0, a.1, a.2)?;
                     fg = Some(a);
@@ -189,8 +212,37 @@ impl Screen {
                 write!(buf, "{ch}")?;
             }
         }
+        if link.is_some() {
+            write!(buf, "\x1b]8;;\x1b\\")?;
+        }
         write!(buf, "\x1b[0m\x1b[?2026l")?;
         out.write_all(&buf)?;
         out.flush()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hyperlink_closes_before_plain_text_and_at_frame_end() {
+        let url = "https://x.com/fcoury";
+        let mut s = Screen::new((30, 1));
+        s.link(0, 0, url, MINT, PANEL);
+        s.label(url.len() as i32, 0, "!", MINT, Some(PANEL));
+        let mut output = vec![];
+        s.flush(&mut output).unwrap();
+        let frame = String::from_utf8(output).unwrap();
+        assert!(frame.contains(&format!("\x1b]8;;{url}\x1b\\")));
+        assert!(frame.contains(&format!("{url}\x1b]8;;\x1b\\!")));
+
+        // Only the link changes on this frame.
+        s.link(0, 0, url, ICE, PANEL);
+        let mut output = vec![];
+        s.flush(&mut output).unwrap();
+        assert!(String::from_utf8(output)
+            .unwrap()
+            .contains(&format!("{url}\x1b]8;;\x1b\\\x1b[0m")));
     }
 }

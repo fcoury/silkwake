@@ -214,6 +214,16 @@ fn logo(s: &mut Screen, p: V) {
     s.scale = scale;
     s.origin = origin;
 }
+fn credit(s: &mut Screen, x: Option<i32>, y: i32) {
+    const BYLINE: &str = " by Felipe Coury   ";
+    const X_URL: &str = "https://x.com/fcoury";
+    let width = (BYLINE.len() + X_URL.len() + 1) as i32;
+    let start = x.unwrap_or((s.w - width) / 2);
+    s.label(start, y, BYLINE, GOLD, Some(PANEL));
+    s.link(start + BYLINE.len() as i32, y, X_URL, MINT, PANEL);
+    s.label(start + width - 1, y, " ", MINT, Some(PANEL));
+}
+
 fn title(s: &mut Screen, a: &App) {
     let t = a.time;
     jelly(s, V(78., 27.), 4., t + 2., LILAC);
@@ -222,13 +232,7 @@ fn title(s: &mut Screen, a: &App) {
     logo(s, V(3., 7.));
     let x = s.map(V(3., 0.)).0.round() as i32;
     let y = s.map(V(0., 7.)).1.round() as i32 / 2;
-    s.label(
-        x,
-        y - 2,
-        "◈   T H E   L U M I N O U S   D E E P",
-        MUTED,
-        None,
-    );
+    credit(s, Some(x), y - 2);
     let mid = s.h / 2;
     s.label(x, mid - 1, "Weave a loop. Catch the swarm.", ICE, None);
     s.label(
@@ -786,9 +790,9 @@ fn end(s: &mut Screen, a: &App) {
     let g = &a.game;
     let won = g.phase == Phase::Won;
     let (_, y) = if won {
-        modal(s, 19, "◈    THE PEARL IS YOURS    ◈", GOLD)
+        modal(s, 21, "◈    THE PEARL IS YOURS    ◈", GOLD)
     } else {
-        modal(s, 19, "S I L K   S E V E R E D", PINK)
+        modal(s, 21, "S I L K   S E V E R E D", PINK)
     };
     if won {
         s.center(
@@ -860,4 +864,5 @@ fn end(s: &mut Screen, a: &App) {
         MUTED,
         PANEL,
     );
+    credit(s, None, y + 18);
 }
