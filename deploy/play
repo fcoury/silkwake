@@ -1,0 +1,23 @@
+#!/bin/sh
+# This is also the login shell. Never evaluate arguments supplied by sshd.
+set -eu
+if [ -n "${SSH_ORIGINAL_COMMAND:-}" ] || [ ! -t 0 ]; then
+    echo 'Use an interactive SSH session without a remote command.' >&2
+    exit 1
+fi
+SILKWAKE_HOME=$(mktemp -d)
+export SILKWAKE_HOME
+started=$(date +%s)
+finish() {
+    rm -rf "$SILKWAKE_HOME"
+    logger -t silkwake-session "end $(($(date +%s) - started))" || :
+}
+trap finish EXIT
+logger -t silkwake-session start || :
+# A PTY hangup can reach only the session leader. A foreground command
+# defers the shell's trap, so wait explicitly and forward termination.
+exec 3<&0
+timeout --foreground 2h /usr/local/bin/silkwake <&3 3<&- &
+game=$!
+trap 'kill -TERM "$game" 2>/dev/null || :; wait "$game" || :; exit 129' HUP TERM
+wait "$game"

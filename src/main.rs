@@ -276,7 +276,7 @@ fn main() -> io::Result<()> {
         let idle = screen.small()
             || (!app.title && app.paused)
             || (resting && activity.elapsed().as_secs() > 90);
-        let deadline = now
+        let mut deadline = now
             + if idle {
                 Duration::from_secs(5)
             } else {
@@ -308,8 +308,16 @@ fn main() -> io::Result<()> {
                         code == k.code && t.duration_since(when) < Duration::from_millis(95)
                     });
                     last_action = Some((k.code, t));
-                    if !repeat && !app.key(k.code) {
-                        return Ok(());
+                    if !repeat {
+                        let before = (app.title, app.paused, app.game.phase, app.game.dir);
+                        if !app.key(k.code) {
+                            return Ok(());
+                        }
+                        // Bring the next frame forward on input, but don't let
+                        // bursts of keys render faster than the simulation.
+                        if before != (app.title, app.paused, app.game.phase, app.game.dir) {
+                            deadline = now + Duration::from_secs_f32(DT);
+                        }
                     }
                 }
                 _ => (),

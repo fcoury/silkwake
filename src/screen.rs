@@ -15,6 +15,12 @@ pub const RED: C = C(255, 87, 94);
 pub const GOLD: C = C(255, 206, 81);
 
 impl C {
+    fn near(self, other: Self) -> bool {
+        self.0.abs_diff(other.0) <= 6
+            && self.1.abs_diff(other.1) <= 6
+            && self.2.abs_diff(other.2) <= 6
+    }
+
     pub fn mix(self, c: C, t: f32) -> C {
         let t = t.clamp(0., 1.);
         let m = |a: u8, b: u8| (a as f32 * (1. - t) + b as f32 * t).round() as u8;
@@ -30,6 +36,7 @@ pub struct Screen {
     px: Vec<C>,
     letters: Vec<Option<Cell>>,
     prev: Vec<Option<Cell>>,
+    remote: bool,
     pub origin: V,
     pub scale: f32,
     offset: (u16, u16),
@@ -45,6 +52,7 @@ impl Screen {
             px: vec![INK; 2 * n],
             letters: vec![None; n],
             prev: vec![None; n],
+            remote: std::env::var_os("SSH_CONNECTION").is_some(),
             origin: V::default(),
             scale: 1.,
             offset: ((cols - w) / 2, (rows - h) / 2),
@@ -167,8 +175,8 @@ impl Screen {
     pub fn flush(&mut self, out: &mut impl Write) -> io::Result<()> {
         // Synchronized updates and a cell diff keep moving silk intact over a PTY.
         let mut buf = Vec::new();
-        let mut fg = None;
-        let mut bg = None;
+        let mut fg: Option<C> = None;
+        let mut bg: Option<C> = None;
         let mut link = None;
         write!(buf, "\x1b[?2026h")?;
         for y in 0..self.h {
@@ -176,13 +184,26 @@ impl Screen {
             for x in 0..self.w {
                 let i = (x + y * self.w) as usize;
                 let j = (x + 2 * y * self.w) as usize;
-                let cell = self.letters[i].unwrap_or(Cell(
+                let mut cell = self.letters[i].unwrap_or(Cell(
                     '▀',
                     self.px[j],
                     self.px[j + self.w as usize],
                     None,
                 ));
-                if Some(cell) == self.prev[i] {
+                let old = self.prev[i];
+                if self.remote && self.letters[i].is_none() {
+                    // Reuse the last sent pixel, then the terminal's active
+                    // colors. Always compare to the original, never round twice.
+                    if let Some(Cell('▀', a, b, None)) = old {
+                        if cell.1.near(a) && cell.2.near(b) {
+                            jump = true;
+                            continue;
+                        }
+                    }
+                    cell.1 = fg.filter(|c| c.near(cell.1)).unwrap_or(cell.1);
+                    cell.2 = bg.filter(|c| c.near(cell.2)).unwrap_or(cell.2);
+                }
+                if Some(cell) == old {
                     jump = true;
                     continue;
                 }
@@ -201,14 +222,19 @@ impl Screen {
                     write!(buf, "\x1b]8;;{}\x1b\\", target.unwrap_or(""))?;
                     link = target;
                 }
-                if fg != Some(a) {
+                if fg != Some(a) && bg != Some(b) {
+                    write!(
+                        buf,
+                        "\x1b[38;2;{};{};{};48;2;{};{};{}m",
+                        a.0, a.1, a.2, b.0, b.1, b.2
+                    )?;
+                } else if fg != Some(a) {
                     write!(buf, "\x1b[38;2;{};{};{}m", a.0, a.1, a.2)?;
-                    fg = Some(a);
-                }
-                if bg != Some(b) {
+                } else if bg != Some(b) {
                     write!(buf, "\x1b[48;2;{};{};{}m", b.0, b.1, b.2)?;
-                    bg = Some(b);
                 }
+                fg = Some(a);
+                bg = Some(b);
                 write!(buf, "{ch}")?;
             }
         }
@@ -224,6 +250,38 @@ impl Screen {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_fades_accumulate_against_the_last_transmitted_color() {
+        let mut s = Screen::new((2, 1));
+        s.remote = true;
+        let mut output = Vec::new();
+        for n in 0..=30 {
+            s.px[1] = C(4 + n, 9, 24);
+            s.px[3] = C(4, 9, 24 + n);
+            s.flush(&mut output).unwrap();
+            let Cell(_, top, bottom, _) = s.prev[1].unwrap();
+            assert!(top.0.abs_diff(4 + n) <= 6);
+            assert!(bottom.2.abs_diff(24 + n) <= 6);
+        }
+        let frames = String::from_utf8(output).unwrap();
+        assert!(frames.matches('▀').count() < 10);
+    }
+
+    #[test]
+    fn color_reuse_preserves_text_and_local_pixels() {
+        for remote in [false, true] {
+            let mut s = Screen::new((3, 1));
+            s.remote = remote;
+            s.px[1] = C(5, 9, 24);
+            s.label(2, 0, "!", C(6, 9, 24), Some(INK));
+            let mut output = Vec::new();
+            s.flush(&mut output).unwrap();
+            let frame = String::from_utf8(output).unwrap();
+            assert!(frame.contains("38;2;6;9;24m!"));
+            assert_eq!(frame.contains("38;2;5;9;24m"), !remote);
+        }
+    }
 
     #[test]
     fn hyperlink_closes_before_plain_text_and_at_frame_end() {
